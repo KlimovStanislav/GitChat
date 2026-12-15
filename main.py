@@ -313,25 +313,20 @@ class FtWindow:
             self.add_chat(Chat(chat["repo"], chat["password"], chat["login"]), False)
 
     async def download(self, url: str, name: str):
-        path = await self.file_picker.save_file(file_name=name)
-        if not path:
-            return 
-
         r = await asyncio.to_thread(requests.get, url)
         r.raise_for_status()
         blob = r.content.decode("utf-8")
 
-        raw = decrypt(self.state["session"].chat.password, blob)
+        raw = await asyncio.to_thread(decrypt, self.state["session"].chat.password, blob)
         if raw is None:
             self.chat_status.value = "Не удалось расшифровать файл"
             self.page.update()
             return
 
-        with open(path, "wb") as f:
-            f.write(raw)
-
-        self.chat_status.value = f"Сохранено: {path}"
+        await self.file_picker.save_file(file_name=name, src_bytes=raw)
+        self.chat_status.value = f"Сохранено: {name}"
         self.page.update()
+
 
     def set_center(self, control: ft.Control) -> None:
         self.center.content = control
@@ -426,7 +421,7 @@ class FtWindow:
         storage.put(ChatSession.LOG_PATH, encrypt(password, b""), "init log")
         return Chat(repo=repo, password=password, login=login)
 
-    async def pick_file(self, e):
+    async def pick_file(self, *f):
         files = await self.file_picker.pick_files(
             allow_multiple=False,
             with_data=True,        
@@ -442,7 +437,7 @@ class FtWindow:
         self.page.run_task(self._upload_and_send, f.name, data)
 
     async def _upload_and_send(self, name: str, data: bytes):
-        self.chat_status.value = f"Загрузка {name}..."
+        self.chat_status.value = f"Загрузка {name}"
         self.page.update()
         try:
             msg = await asyncio.to_thread(self.state["session"].sendfile, name, data)
@@ -554,7 +549,7 @@ class FtWindow:
     def _file_card(self, author: str, name: str, size: int, url: str) -> ft.Control:
         return ft.Container(
             content=ft.Column([
-                ft.Text(f"{author} · файл", size=11, color=ft.Colors.GREY_400),
+                ft.Text(author, size=11, color=ft.Colors.GREY_400),
                 ft.TextButton(
                     content=ft.Row([
                         ft.Icon(ft.Icons.INSERT_DRIVE_FILE, size=20),
